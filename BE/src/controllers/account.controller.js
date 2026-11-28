@@ -1,9 +1,25 @@
 const accountModel = require("../models/account.model");
 
+const MAX_ACCOUNTS_PER_USER = 3
+
 
 async function createAccountController(req, res) {
 
     const user = req.user;
+
+    /**
+     * - A user cannot open unlimited accounts (closed accounts don't count)
+     */
+    const openAccountsCount = await accountModel.countDocuments({
+        user: user._id,
+        status: { $ne: "CLOSED" }
+    })
+
+    if (openAccountsCount >= MAX_ACCOUNTS_PER_USER) {
+        return res.status(400).json({
+            message: `You can have at most ${MAX_ACCOUNTS_PER_USER} accounts`
+        })
+    }
 
     const account = await accountModel.create({
         user: user._id

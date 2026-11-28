@@ -176,6 +176,36 @@ async function createInitialFundsTransaction(req, res) {
         })
     }
 
+    /**
+     * - Amount must be a real positive number (blocks "100", -500, 0, NaN, Infinity)
+     */
+    if (typeof amount !== "number" || !Number.isFinite(amount) || amount <= 0) {
+        return res.status(400).json({
+            message: "Amount must be a positive number"
+        })
+    }
+
+    if (!mongoose.Types.ObjectId.isValid(toAccount)) {
+        return res.status(400).json({
+            message: "Invalid toAccount"
+        })
+    }
+
+    /**
+     * - Idempotency check: if this request was already processed, return the old result
+     *   instead of adding the money a second time
+     */
+    const isTransactionAlreadyExists = await transactionModel.findOne({
+        idempotencyKey: idempotencyKey
+    })
+
+    if (isTransactionAlreadyExists) {
+        return res.status(200).json({
+            message: "Initial funds transaction already processed",
+            transaction: isTransactionAlreadyExists
+        })
+    }
+
     const toUserAccount = await accountModel.findOne({
         _id: toAccount,
     })
@@ -186,6 +216,16 @@ async function createInitialFundsTransaction(req, res) {
         })
     }
 
+    if (toUserAccount.status !== "ACTIVE") {
+        return res.status(400).json({
+            message: "toAccount must be ACTIVE to receive funds"
+        })
+    }
+
+    /**
+     * - The system user's account acts as the bank's own money source.
+     *   Its balance is allowed to go negative: it shows how much money the bank has given out.
+     */
     const fromUserAccount = await accountModel.findOne({
         user: req.user._id
     })
@@ -196,37 +236,66 @@ async function createInitialFundsTransaction(req, res) {
         })
     }
 
+    if (fromUserAccount.status !== "ACTIVE") {
+        return res.status(400).json({
+            message: "System user account must be ACTIVE"
+        })
+    }
 
+    if (fromUserAccount._id.equals(toUserAccount._id)) {
+        return res.status(400).json({
+            message: "System account cannot fund itself"
+        })
+    }
+
+
+    /**
+     * - Everything below happens inside one MongoDB transaction:
+     *   either the DEBIT, the CREDIT and the transaction record are all saved, or none of them are
+     */
     const session = await mongoose.startSession()
-    session.startTransaction()
 
-    const transaction = new transactionModel({
-        fromAccount: fromUserAccount._id,
-        toAccount,
-        amount,
-        idempotencyKey,
-        status: "PENDING"
-    })
+    let transaction
+    try {
+        session.startTransaction()
 
-    const debitLedgerEntry = await ledgerModel.create([ {
-        account: fromUserAccount._id,
-        amount: amount,
-        transaction: transaction._id,
-        type: "DEBIT"
-    } ], { session })
+        transaction = new transactionModel({
+            fromAccount: fromUserAccount._id,
+            toAccount,
+            amount,
+            idempotencyKey,
+            status: "PENDING"
+        })
 
-    const creditLedgerEntry = await ledgerModel.create([ {
-        account: toAccount,
-        amount: amount,
-        transaction: transaction._id,
-        type: "CREDIT"
-    } ], { session })
+        await ledgerModel.create([ {
+            account: fromUserAccount._id,
+            amount: amount,
+            transaction: transaction._id,
+            type: "DEBIT"
+        } ], { session })
 
-    transaction.status = "COMPLETED"
-    await transaction.save({ session })
+        await ledgerModel.create([ {
+            account: toAccount,
+            amount: amount,
+            transaction: transaction._id,
+            type: "CREDIT"
+        } ], { session })
 
-    await session.commitTransaction()
-    session.endSession()
+        transaction.status = "COMPLETED"
+        await transaction.save({ session })
+
+        await session.commitTransaction()
+    } catch (error) {
+        if (session.inTransaction()) {
+            await session.abortTransaction()
+        }
+
+        return res.status(500).json({
+            message: "Initial funds transaction failed, no money was moved. Please retry"
+        })
+    } finally {
+        session.endSession()
+    }
 
     return res.status(201).json({
         message: "Initial funds transaction completed successfully",
