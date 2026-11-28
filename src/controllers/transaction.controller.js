@@ -1,243 +1,207 @@
-const transactionModel = require("../models/transaction.model")
-const ledgerModel = require("../models/ledger.model")
 const accountModel = require("../models/account.model")
+const ledgerModel = require("../models/ledger.model")
+const userModel = require("../models/user.model")
 const emailService = require("../services/email.service")
-const mongoose = require("mongoose")
+const ledgerService = require("../services/ledger.service")
+const HttpError = require("../utils/HttpError")
+const { TRANSACTION_TYPE } = require("../config/constants")
+const { transferSchema, fundingSchema } = require("../validators/schemas")
 
 /**
  * - Create a new transaction
- * THE 10-STEP TRANSFER FLOW:
+ * - POST /api/transactions/
+ * THE TRANSFER FLOW:
      * 1. Validate request
-     * 2. Validate idempotency key
-     * 3. Check account status
-     * 4. Derive sender balance from ledger
-     * 5. Create transaction (PENDING)
-     * 6. Create DEBIT ledger entry
-     * 7. Create CREDIT ledger entry
-     * 8. Mark transaction COMPLETED
-     * 9. Commit MongoDB session
-     * 10. Send email notification
+     * 2. Replay the original result if the idempotency key was already used
+     * 3. Atomically (one MongoDB transaction): lock accounts, check ownership,
+     *    status, currency and balance, write the transaction and both ledger entries
+     * 4. Send email notification (never blocks or fails the response)
  */
-
 async function createTransaction(req, res) {
 
     /**
      * 1. Validate request
      */
-    const { fromAccount, toAccount, amount, idempotencyKey } = req.body
+    const { fromAccount, toAccount, amount, idempotencyKey, description } = transferSchema.parse(req.body)
 
-    if (!fromAccount || !toAccount || !amount || !idempotencyKey) {
-        return res.status(400).json({
-            message: "FromAccount, toAccount, amount and idempotencyKey are required"
-        })
-    }
-
-    const fromUserAccount = await accountModel.findOne({
-        _id: fromAccount,
-    })
-
-    const toUserAccount = await accountModel.findOne({
-        _id: toAccount,
-    })
-
-    if (!fromUserAccount || !toUserAccount) {
-        return res.status(400).json({
-            message: "Invalid fromAccount or toAccount"
-        })
+    if (fromAccount === toAccount) {
+        throw new HttpError(422, "Source and destination accounts must be different")
     }
 
     /**
      * 2. Validate idempotency key
      */
+    const request = { fromAccount, toAccount, amount }
+    const existing = await ledgerService.findIdempotentTransaction(req.user._id, idempotencyKey, request)
 
-    const isTransactionAlreadyExists = await transactionModel.findOne({
-        idempotencyKey: idempotencyKey
-    })
-
-    if (isTransactionAlreadyExists) {
-        if (isTransactionAlreadyExists.status === "COMPLETED") {
-            return res.status(200).json({
-                message: "Transaction already processed",
-                transaction: isTransactionAlreadyExists
-            })
-
-        }
-
-        if (isTransactionAlreadyExists.status === "PENDING") {
-            return res.status(200).json({
-                message: "Transaction is still processing",
-            })
-        }
-
-        if (isTransactionAlreadyExists.status === "FAILED") {
-            return res.status(500).json({
-                message: "Transaction processing failed, please retry"
-            })
-        }
-
-        if (isTransactionAlreadyExists.status === "REVERSED") {
-            return res.status(500).json({
-                message: "Transaction was reversed, please retry"
-            })
-        }
-    }
-
-    /**
-     * 3. Check account status
-     */
-
-    if (fromUserAccount.status !== "ACTIVE" || toUserAccount.status !== "ACTIVE") {
-        return res.status(400).json({
-            message: "Both fromAccount and toAccount must be ACTIVE to process transaction"
+    if (existing) {
+        return res.status(200).json({
+            message: "Transaction already processed",
+            transaction: existing
         })
     }
 
     /**
-     * 4. Derive sender balance from ledger
+     * 3. Move the money
      */
-    const balance = await fromUserAccount.getBalance()
-
-    if (balance < amount) {
-        return res.status(400).json({
-            message: `Insufficient balance. Current balance is ${balance}. Requested amount is ${amount}`
-        })
-    }
-
-    let transaction;
+    let result
     try {
-
-
-        /**
-         * 5. Create transaction (PENDING)
-         */
-        const session = await mongoose.startSession()
-        session.startTransaction()
-
-        transaction = (await transactionModel.create([ {
-            fromAccount,
-            toAccount,
+        result = await ledgerService.executeTransfer({
+            /* Ownership check: the source account must belong to the logged-in user */
+            sourceFilter: { _id: fromAccount, user: req.user._id, isSystemAccount: { $ne: true } },
+            toAccountId: toAccount,
             amount,
+            type: TRANSACTION_TYPE.TRANSFER,
+            initiatedBy: req.user._id,
             idempotencyKey,
-            status: "PENDING"
-        } ], { session }))[ 0 ]
-
-        const debitLedgerEntry = await ledgerModel.create([ {
-            account: fromAccount,
-            amount: amount,
-            transaction: transaction._id,
-            type: "DEBIT"
-        } ], { session })
-
-        await (() => {
-            return new Promise((resolve) => setTimeout(resolve, 15 * 1000));
-        })()
-
-        const creditLedgerEntry = await ledgerModel.create([ {
-            account: toAccount,
-            amount: amount,
-            transaction: transaction._id,
-            type: "CREDIT"
-        } ], { session })
-
-        await transactionModel.findOneAndUpdate(
-            { _id: transaction._id },
-            { status: "COMPLETED" },
-            { session }
-        )
-
-
-        await session.commitTransaction()
-        session.endSession()
-    } catch (error) {
-
-        return res.status(400).json({
-            message: "Transaction is Pending due to some issue, please retry after sometime",
+            description
         })
-
+    } catch (err) {
+        /* Two identical requests raced; the other one won, so return its result */
+        if (ledgerService.isDuplicateKeyError(err, "idempotencyKey")) {
+            const winner = await ledgerService.findIdempotentTransaction(req.user._id, idempotencyKey, request)
+            if (winner) {
+                return res.status(200).json({ message: "Transaction already processed", transaction: winner })
+            }
+            throw new HttpError(409, "Idempotency key already in use")
+        }
+        throw err
     }
+
     /**
-     * 10. Send email notification
+     * 4. Send email notification
      */
-    await emailService.sendTransactionEmail(req.user.email, req.user.name, amount, toAccount)
+    void emailService.sendTransactionEmail(req.user.email, req.user.name, amount, result.transaction.currency, toAccount)
 
     return res.status(201).json({
         message: "Transaction completed successfully",
-        transaction: transaction
+        transaction: result.transaction
     })
-
 }
 
+/**
+ * - Credit a customer account from the treasury after a verified external deposit
+ * - POST /api/transactions/system/initial-funds (system users only)
+ * - `reference` identifies the external deposit (wire/UTR/cheque number) and is
+ *   unique, so the same incoming money can never be credited twice.
+ */
 async function createInitialFundsTransaction(req, res) {
-    const { toAccount, amount, idempotencyKey } = req.body
+    const { toAccount, amount, idempotencyKey, reference, description } = fundingSchema.parse(req.body)
 
-    if (!toAccount || !amount || !idempotencyKey) {
-        return res.status(400).json({
-            message: "toAccount, amount and idempotencyKey are required"
+    const request = { toAccount, amount }
+    const existing = await ledgerService.findIdempotentTransaction(req.user._id, idempotencyKey, request)
+
+    if (existing) {
+        return res.status(200).json({
+            message: "Funding already processed",
+            transaction: existing
         })
     }
 
-    const toUserAccount = await accountModel.findOne({
-        _id: toAccount,
-    })
+    /* Currency is immutable, so it is safe to read before the transaction to pick the right treasury */
+    const destination = await accountModel.findById(toAccount).select("currency user isSystemAccount")
 
-    if (!toUserAccount) {
-        return res.status(400).json({
-            message: "Invalid toAccount"
-        })
+    if (!destination || destination.isSystemAccount) {
+        throw new HttpError(404, "Destination account not found")
     }
 
-    const fromUserAccount = await accountModel.findOne({
-        user: req.user._id
-    })
+    const treasuryFilter = { user: req.user._id, isSystemAccount: true, currency: destination.currency }
 
-    if (!fromUserAccount) {
-        return res.status(400).json({
-            message: "System user account not found"
-        })
+    if (!await accountModel.exists(treasuryFilter)) {
+        throw new HttpError(500, `No treasury account configured for ${destination.currency}. Run npm run db:setup`)
     }
 
+    let result
+    try {
+        result = await ledgerService.executeTransfer({
+            sourceFilter: treasuryFilter,
+            toAccountId: toAccount,
+            amount,
+            type: TRANSACTION_TYPE.FUNDING,
+            initiatedBy: req.user._id,
+            idempotencyKey,
+            description,
+            externalReference: reference,
+            /* The treasury mirrors external money: its balance is the negative of all funds injected */
+            allowNegativeSource: true
+        })
+    } catch (err) {
+        if (ledgerService.isDuplicateKeyError(err, "externalReference")) {
+            throw new HttpError(409, "This deposit reference has already been credited")
+        }
+        if (ledgerService.isDuplicateKeyError(err, "idempotencyKey")) {
+            const winner = await ledgerService.findIdempotentTransaction(req.user._id, idempotencyKey, request)
+            if (winner) {
+                return res.status(200).json({ message: "Funding already processed", transaction: winner })
+            }
+            throw new HttpError(409, "Idempotency key already in use")
+        }
+        throw err
+    }
 
-    const session = await mongoose.startSession()
-    session.startTransaction()
-
-    const transaction = new transactionModel({
-        fromAccount: fromUserAccount._id,
-        toAccount,
-        amount,
-        idempotencyKey,
-        status: "PENDING"
-    })
-
-    const debitLedgerEntry = await ledgerModel.create([ {
-        account: fromUserAccount._id,
-        amount: amount,
-        transaction: transaction._id,
-        type: "DEBIT"
-    } ], { session })
-
-    const creditLedgerEntry = await ledgerModel.create([ {
-        account: toAccount,
-        amount: amount,
-        transaction: transaction._id,
-        type: "CREDIT"
-    } ], { session })
-
-    transaction.status = "COMPLETED"
-    await transaction.save({ session })
-
-    await session.commitTransaction()
-    session.endSession()
+    const owner = await userModel.findById(destination.user)
+    if (owner) {
+        void emailService.sendAccountCreditedEmail(owner.email, owner.name, amount, destination.currency, toAccount)
+    }
 
     return res.status(201).json({
         message: "Initial funds transaction completed successfully",
-        transaction: transaction
+        transaction: result.transaction
     })
+}
 
+/**
+ * - Ledger integrity check
+ * - GET /api/transactions/system/reconcile (system users only)
+ * - Double-entry invariants: total debits equal total credits, and every
+ *   transaction has exactly one DEBIT and one CREDIT of the same amount.
+ */
+async function reconcileLedgerController(req, res) {
+    const [ totals ] = await ledgerModel.aggregate([
+        {
+            $group: {
+                _id: null,
+                totalDebits: { $sum: { $cond: [ { $eq: [ "$type", "DEBIT" ] }, "$amount", 0 ] } },
+                totalCredits: { $sum: { $cond: [ { $eq: [ "$type", "CREDIT" ] }, "$amount", 0 ] } },
+                entries: { $sum: 1 }
+            }
+        }
+    ])
 
+    const unbalancedTransactions = await ledgerModel.aggregate([
+        {
+            $group: {
+                _id: "$transaction",
+                debits: { $sum: { $cond: [ { $eq: [ "$type", "DEBIT" ] }, "$amount", 0 ] } },
+                credits: { $sum: { $cond: [ { $eq: [ "$type", "CREDIT" ] }, "$amount", 0 ] } },
+                entries: { $sum: 1 }
+            }
+        },
+        {
+            $match: {
+                $or: [
+                    { $expr: { $ne: [ "$debits", "$credits" ] } },
+                    { entries: { $ne: 2 } }
+                ]
+            }
+        },
+        { $limit: 100 }
+    ])
+
+    const totalDebits = totals?.totalDebits ?? 0
+    const totalCredits = totals?.totalCredits ?? 0
+
+    res.status(200).json({
+        balanced: totalDebits === totalCredits && unbalancedTransactions.length === 0,
+        totalDebits,
+        totalCredits,
+        ledgerEntries: totals?.entries ?? 0,
+        unbalancedTransactions: unbalancedTransactions.map(entry => entry._id)
+    })
 }
 
 module.exports = {
     createTransaction,
-    createInitialFundsTransaction
+    createInitialFundsTransaction,
+    reconcileLedgerController
 }
-

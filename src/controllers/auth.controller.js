@@ -1,116 +1,102 @@
 const userModel = require("../models/user.model")
-const jwt = require("jsonwebtoken")
 const emailService = require("../services/email.service")
-const tokenBlackListModel = require("../models/blackList.model")
+const sessionService = require("../services/session.service")
+const { issueCsrfToken } = require("../middleware/csrf.middleware")
+const { registerSchema, loginSchema } = require("../validators/schemas")
+const HttpError = require("../utils/HttpError")
+
+/**
+ * - CSRF token controller
+ * - GET /api/auth/csrf-token
+ * - The client calls this once on load and sends the token in the
+ *   X-CSRF-Token header of every POST/PATCH/DELETE request.
+ */
+function csrfTokenController(req, res) {
+    res.status(200).json({
+        csrfToken: issueCsrfToken(req, res)
+    })
+}
 
 /**
 * - user register controller
 * - POST /api/auth/register
 */
 async function userRegisterController(req, res) {
-    const { email, password, name } = req.body
+    const { email, password, name } = registerSchema.parse(req.body)
 
-    const isExists = await userModel.findOne({
-        email: email
-    })
-
-    if (isExists) {
-        return res.status(422).json({
-            message: "User already exists with email.",
-            status: "failed"
-        })
+    let user
+    try {
+        user = await userModel.create({ email, password, name })
+    } catch (err) {
+        if (err.code === 11000) {
+            throw new HttpError(409, "An account with this email already exists")
+        }
+        throw err
     }
 
-    const user = await userModel.create({
-        email, password, name
-    })
-
-    const token = jwt.sign({ userId: user._id }, process.env.JWT_SECRET, { expiresIn: "3d" })
-
-    res.cookie("token", token)
+    const csrfToken = sessionService.startSession(req, res, user)
 
     res.status(201).json({
-        user: {
-            _id: user._id,
-            email: user.email,
-            name: user.name
-        },
-        token
+        user: user.toPublicJSON(),
+        csrfToken
     })
 
-    await emailService.sendRegistrationEmail(user.email, user.name)
+    void emailService.sendRegistrationEmail(user.email, user.name)
 }
 
 /**
  * - User Login Controller
  * - POST /api/auth/login
   */
-
 async function userLoginController(req, res) {
-    const { email, password } = req.body
+    const { email, password } = loginSchema.parse(req.body)
 
-    const user = await userModel.findOne({ email }).select("+password")
+    const user = await userModel.findOne({ email }).select("+password +systemUser")
 
-    if (!user) {
-        return res.status(401).json({
-            message: "Email or password is INVALID"
-        })
-    }
-
-    const isValidPassword = await user.comparePassword(password)
+    const isValidPassword = user
+        ? await user.comparePassword(password)
+        : await userModel.compareWithDummyHash(password)
 
     if (!isValidPassword) {
-        return res.status(401).json({
-            message: "Email or password is INVALID"
-        })
+        throw new HttpError(401, "Email or password is invalid")
     }
 
-    const token = jwt.sign({ userId: user._id }, process.env.JWT_SECRET, { expiresIn: "3d" })
-
-    res.cookie("token", token)
+    const csrfToken = sessionService.startSession(req, res, user)
 
     res.status(200).json({
-        user: {
-            _id: user._id,
-            email: user.email,
-            name: user.name
-        },
-        token
+        user: user.toPublicJSON(),
+        csrfToken
     })
-
 }
 
+/**
+ * - Current User Controller
+ * - GET /api/auth/me
+ */
+function currentUserController(req, res) {
+    res.status(200).json({
+        user: req.user.toPublicJSON()
+    })
+}
 
 /**
  * - User Logout Controller
  * - POST /api/auth/logout
   */
 async function userLogoutController(req, res) {
-    const token = req.cookies.token || req.headers.authorization?.split(" ")[ 1 ]
-
-    if (!token) {
-        return res.status(200).json({
-            message: "User logged out successfully"
-        })
-    }
-
-
-
-    await tokenBlackListModel.create({
-        token: token
-    })
-
-    res.clearCookie("token")
+    const csrfToken = await sessionService.endSession(req, res)
 
     res.status(200).json({
-        message: "User logged out successfully"
+        message: "User logged out successfully",
+        csrfToken
     })
-
 }
 
 
 module.exports = {
+    csrfTokenController,
     userRegisterController,
     userLoginController,
+    currentUserController,
     userLogoutController
 }

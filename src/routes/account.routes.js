@@ -17,7 +17,7 @@ router.post("/", authMiddleware.authMiddleware, accountController.createAccountC
 
 /**
  * - GET /api/accounts/
- * - Get all accounts of the logged-in user
+ * - Get all accounts of the logged-in user, with balances
  * - Protected Route
  */
 router.get("/", authMiddleware.authMiddleware, accountController.getUserAccountsController)
@@ -27,6 +27,20 @@ router.get("/", authMiddleware.authMiddleware, accountController.getUserAccounts
  * - GET /api/accounts/balance/:accountId
  */
 router.get("/balance/:accountId", authMiddleware.authMiddleware, accountController.getAccountBalanceController)
+
+
+/**
+ * - GET /api/accounts/:accountId/transactions
+ * - Paginated statement of the account
+ */
+router.get("/:accountId/transactions", authMiddleware.authMiddleware, accountController.getAccountTransactionsController)
+
+
+/**
+ * - PATCH /api/accounts/:accountId/status
+ * - Freeze, unfreeze or close an account (system users only)
+ */
+router.patch("/:accountId/status", authMiddleware.authSystemUserMiddleware, accountController.updateAccountStatusController)
 
 
 
