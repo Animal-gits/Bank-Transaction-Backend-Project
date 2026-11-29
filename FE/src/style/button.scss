@@ -1,0 +1,45 @@
+@use "./variables" as *;
+
+.button{
+
+    border: none;
+    outline: none;
+    padding-inline: 1.5rem;
+    padding-block: 0.75rem;
+    border-radius: 0.75rem;
+    cursor: pointer;
+    font-family: $font-stack;
+    font-size: 0.9rem;
+    font-weight: 600;
+
+    transition: all 0.2s ease-in-out;
+
+    &.primary-button{
+        background: linear-gradient(135deg, $accent 0%, $accent-dark 100%);
+        color: white;
+    }
+
+    &.secondary-button{
+        background-color: transparent;
+        color: $text-primary;
+        border: 1px solid $border-color;
+
+        &:hover{
+            border-color: $accent;
+        }
+    }
+
+    &:hover{
+        opacity: 0.9;
+    }
+
+    &:active{
+        transform: scale(0.97);
+    }
+
+    &:disabled{
+        opacity: 0.5;
+        cursor: not-allowed;
+        transform: none;
+    }
+}

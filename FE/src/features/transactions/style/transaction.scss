@@ -1,0 +1,32 @@
+@use "../../../style/variables" as *;
+
+.transaction-page{
+
+    .transaction-card{
+        width: 100%;
+        max-width: 520px;
+    }
+
+    form{
+        display: flex;
+        flex-direction: column;
+        gap: 1.25rem;
+    }
+
+    // remove the up/down arrows from number inputs
+    input[type="number"]{
+        appearance: textfield;
+
+        &::-webkit-outer-spin-button,
+        &::-webkit-inner-spin-button{
+            appearance: none;
+            margin: 0;
+        }
+    }
+
+    .processing-hint{
+        text-align: center;
+        font-size: 0.8rem;
+        color: $text-muted;
+    }
+}

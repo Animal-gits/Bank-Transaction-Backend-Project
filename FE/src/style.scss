@@ -1,0 +1,133 @@
+@use "sass:color";
+@use "./style/variables" as *;
+@use "./style/button.scss";
+
+* {
+    margin: 0%;
+    padding: 0%;
+    box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+    width: 100%;
+    min-height: 100vh;
+    background-color: $bg-page;
+    color: $text-primary;
+    font-family: $font-stack;
+}
+
+.highlight{
+    color: $accent;
+}
+
+.loading-screen{
+    min-height: 100vh;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    color: $text-muted;
+}
+
+// ── Messages (errors / success) ─────────────────────────────────────────────
+.message{
+    padding: 0.75rem 1rem;
+    border-radius: 0.6rem;
+    font-size: 0.875rem;
+    line-height: 1.5;
+
+    &.error-message{
+        background-color: rgba($danger, 0.12);
+        border: 1px solid rgba($danger, 0.35);
+        color: color.adjust($danger, $lightness: 15%);
+    }
+
+    &.success-message{
+        background-color: rgba($accent, 0.12);
+        border: 1px solid rgba($accent, 0.35);
+        color: color.adjust($accent, $lightness: 15%);
+    }
+
+    &.info-message{
+        background-color: rgba($warning, 0.1);
+        border: 1px solid rgba($warning, 0.3);
+        color: color.adjust($warning, $lightness: 15%);
+    }
+}
+
+// ── Form inputs (shared by all forms) ───────────────────────────────────────
+.input-group{
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+
+    label{
+        font-size: 0.875rem;
+        font-weight: 500;
+    }
+
+    input,
+    select{
+        border: 1px solid $border-color;
+        outline: none;
+        padding-inline: 1rem;
+        padding-block: 0.75rem;
+        border-radius: 0.75rem;
+        background-color: $bg-input;
+        color: $text-primary;
+        font-family: $font-stack;
+        font-size: 0.9rem;
+        transition: border-color 0.2s;
+
+        &::placeholder{
+            color: $text-muted;
+        }
+
+        &:focus{
+            border-color: $accent;
+        }
+    }
+
+    .hint{
+        font-size: 0.75rem;
+        color: $text-muted;
+    }
+}
+
+// ── Page layout used by all logged-in pages ─────────────────────────────────
+.page{
+    width: 100%;
+    max-width: 960px;
+    margin: 0 auto;
+    padding: 2rem 1.5rem;
+    display: flex;
+    flex-direction: column;
+    gap: 1.5rem;
+}
+
+.page-header{
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-end;
+    gap: 1rem;
+    flex-wrap: wrap;
+
+    h1{
+        font-size: 1.75rem;
+        font-weight: 700;
+    }
+
+    p{
+        color: $text-muted;
+        font-size: 0.9rem;
+        margin-top: 0.25rem;
+    }
+}
+
+.card{
+    background-color: $bg-card;
+    border: 1px solid $border-color;
+    border-radius: 1rem;
+    padding: 1.5rem;
+}

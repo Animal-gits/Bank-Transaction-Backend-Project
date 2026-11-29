@@ -1,0 +1,85 @@
+@use "../style/variables" as *;
+
+.navbar{
+    width: 100%;
+    border-bottom: 1px solid $border-color;
+    background-color: rgba($bg-card, 0.8);
+    position: sticky;
+    top: 0;
+    z-index: 10;
+    backdrop-filter: blur(8px);
+
+    &__inner{
+        max-width: 960px;
+        margin: 0 auto;
+        padding: 0.75rem 1.5rem;
+
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 1rem;
+        flex-wrap: wrap;
+    }
+
+    &__brand{
+        font-size: 1.25rem;
+        font-weight: 800;
+        color: $text-primary;
+        text-decoration: none;
+    }
+
+    &__links{
+        display: flex;
+        gap: 0.25rem;
+
+        a{
+            color: $text-muted;
+            text-decoration: none;
+            font-size: 0.9rem;
+            font-weight: 500;
+            padding: 0.5rem 0.85rem;
+            border-radius: 0.6rem;
+            transition: all 0.2s;
+
+            &:hover{
+                color: $text-primary;
+            }
+
+            // NavLink adds the "active" class to the current page
+            &.active{
+                color: $accent;
+                background-color: rgba($accent, 0.1);
+            }
+        }
+    }
+
+    &__user{
+        display: flex;
+        align-items: center;
+        gap: 0.75rem;
+
+        .button{
+            padding-block: 0.5rem;
+            padding-inline: 1rem;
+        }
+    }
+
+    &__name{
+        display: flex;
+        align-items: center;
+        gap: 0.5rem;
+        font-size: 0.9rem;
+    }
+
+    .badge{
+        font-size: 0.65rem;
+        font-weight: 700;
+        text-transform: uppercase;
+        letter-spacing: 0.04em;
+        padding: 0.15rem 0.5rem;
+        border-radius: 0.3rem;
+        color: $warning;
+        background-color: rgba($warning, 0.12);
+        border: 1px solid rgba($warning, 0.3);
+    }
+}

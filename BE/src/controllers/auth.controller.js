@@ -123,8 +123,30 @@ async function userLogoutController(req, res) {
 }
 
 
+/**
+ * - Get Me Controller
+ * - GET /api/auth/get-me
+ * - Used by the frontend to check who is logged in (e.g. after a page refresh)
+ */
+async function getMeController(req, res) {
+
+    const user = await userModel.findById(req.user._id).select("+systemUser")
+
+    res.status(200).json({
+        message: "User details fetched successfully",
+        user: {
+            _id: user._id,
+            email: user.email,
+            name: user.name,
+            systemUser: user.systemUser
+        }
+    })
+}
+
+
 module.exports = {
     userRegisterController,
     userLoginController,
-    userLogoutController
+    userLogoutController,
+    getMeController
 }

@@ -1,0 +1,157 @@
+@use "../../../style/variables" as *;
+
+.dashboard-page{
+
+    h2{
+        font-size: 1.1rem;
+        font-weight: 600;
+    }
+
+    .muted{
+        color: $text-muted;
+        font-size: 0.9rem;
+    }
+}
+
+// ── Summary ───────────────────────────────────────────────────────────────────
+.summary{
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+    gap: 1rem;
+
+    &__item{
+        display: flex;
+        flex-direction: column;
+        gap: 0.5rem;
+    }
+
+    &__label{
+        font-size: 0.8rem;
+        color: $text-muted;
+        text-transform: uppercase;
+        letter-spacing: 0.05em;
+    }
+
+    &__value{
+        font-size: 1.75rem;
+        font-weight: 700;
+
+        small{
+            font-size: 1rem;
+            color: $text-muted;
+            font-weight: 500;
+        }
+    }
+}
+
+// ── Accounts ──────────────────────────────────────────────────────────────────
+.accounts{
+    display: flex;
+    flex-direction: column;
+    gap: 1rem;
+}
+
+.accounts-list{
+    list-style: none;
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+    gap: 1rem;
+}
+
+.empty-state{
+    text-align: center;
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+
+    p{
+        color: $text-muted;
+        font-size: 0.9rem;
+    }
+}
+
+.account-card{
+    display: flex;
+    flex-direction: column;
+    gap: 1rem;
+    transition: border-color 0.2s;
+
+    &:hover{
+        border-color: rgba($accent, 0.5);
+    }
+
+    &__top{
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+    }
+
+    &__title{
+        font-weight: 600;
+        color: $text-muted;
+        font-size: 0.9rem;
+    }
+
+    &__balance{
+        font-size: 1.6rem;
+        font-weight: 700;
+
+        &.negative{
+            color: $danger;
+        }
+    }
+
+    &__id{
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 0.5rem;
+        background-color: $bg-input;
+        border: 1px solid $border-color;
+        border-radius: 0.6rem;
+        padding: 0.5rem 0.75rem;
+
+        span{
+            font-family: monospace;
+            font-size: 0.75rem;
+            color: $text-muted;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+        }
+    }
+
+    .copy-btn{
+        border: none;
+        background: none;
+        color: $accent;
+        font-size: 0.75rem;
+        font-weight: 600;
+        cursor: pointer;
+        flex-shrink: 0;
+    }
+}
+
+// ── Status badge ──────────────────────────────────────────────────────────────
+.status{
+    font-size: 0.65rem;
+    font-weight: 700;
+    letter-spacing: 0.05em;
+    padding: 0.2rem 0.55rem;
+    border-radius: 0.3rem;
+
+    &--active{
+        color: $accent;
+        background-color: rgba($accent, 0.12);
+    }
+
+    &--frozen{
+        color: $warning;
+        background-color: rgba($warning, 0.12);
+    }
+
+    &--closed{
+        color: $danger;
+        background-color: rgba($danger, 0.12);
+    }
+}
