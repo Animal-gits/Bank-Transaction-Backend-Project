@@ -32,8 +32,13 @@ async function createTransaction(req, res) {
         })
     }
 
+    /**
+     * - Ownership check: the sender's account must belong to the logged-in user,
+     *   otherwise anyone could send money out of someone else's account
+     */
     const fromUserAccount = await accountModel.findOne({
         _id: fromAccount,
+        user: req.user._id
     })
 
     const toUserAccount = await accountModel.findOne({
